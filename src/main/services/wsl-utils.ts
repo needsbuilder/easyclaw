@@ -97,16 +97,11 @@ export const checkWslState = async (): Promise<WslState> => {
 /** Run command via bash -lc inside WSL Ubuntu (sources nvm if present) */
 export const runInWsl = (script: string, timeout = 30000): Promise<string> =>
   new Promise((resolve, reject) => {
-    const child = spawn('wsl', [
-      '-d',
-      WSL_DISTRO,
-      '-u',
-      WSL_USER,
-      '--',
-      'bash',
-      '-lc',
-      WSL_NVM_INIT + script
-    ])
+    const child = spawn(
+      'wsl',
+      ['-d', WSL_DISTRO, '-u', WSL_USER, '--', 'bash', '-lc', WSL_NVM_INIT + script],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    )
     const timer = setTimeout(() => {
       child.kill()
       reject(new Error('timeout'))
@@ -137,16 +132,11 @@ export const runInWslStreaming = (
   onStderrLine?: (line: string) => void
 ): Promise<void> =>
   new Promise((resolve, reject) => {
-    const child = spawn('wsl', [
-      '-d',
-      WSL_DISTRO,
-      '-u',
-      WSL_USER,
-      '--',
-      'bash',
-      '-lc',
-      WSL_NVM_INIT + script
-    ])
+    const child = spawn(
+      'wsl',
+      ['-d', WSL_DISTRO, '-u', WSL_USER, '--', 'bash', '-lc', WSL_NVM_INIT + script],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    )
     const timer = setTimeout(() => {
       child.kill()
       reject(new Error('timeout'))

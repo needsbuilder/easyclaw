@@ -243,14 +243,15 @@ const electronAPI = {
     }> => ipcRenderer.invoke('kling-mcp:setup', region),
     login: (
       region?: 'global' | 'cn',
-      callbackUrl?: string
+      options?: string | { callbackUrl?: string; authCode?: string }
     ): Promise<{
       success: boolean
       state?: 'authorized' | 'pending' | 'failed' | 'unverifiable'
+      pendingMode?: 'callbackUrl' | 'authCode'
       warning?: string
       output: string
       error?: string
-    }> => ipcRenderer.invoke('kling-mcp:login', region, callbackUrl)
+    }> => ipcRenderer.invoke('kling-mcp:login', region, options)
   }
 }
 

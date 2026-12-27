@@ -2,6 +2,7 @@ import { ipcMain, BrowserWindow, app, clipboard } from 'electron'
 import { spawn } from 'child_process'
 import { platform } from 'os'
 import { join } from 'path'
+import { pathToFileURL } from 'url'
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'fs'
 import i18nMain, { initI18nMain } from '../shared/i18n/main'
 import { rebuildTrayMenu } from './services/tray-manager'
@@ -35,10 +36,14 @@ import { uninstallOpenClaw } from './services/uninstaller'
 import { exportBackup, importBackup } from './services/backup'
 import {
   getKlingMcpStatus,
+  isAuthorizedRendererUrl,
   isValidKlingMcpRegion,
   setupKlingMcp,
   loginKlingMcp,
   KLING_MCP_PRESETS,
+  validateOAuthAuthCode,
+  validateOAuthCallbackUrl,
+  type KlingMcpLoginOptions,
   type KlingMcpRegion
 } from './services/kling-mcp'
 import { loginOpenAICodex } from './services/oauth'
@@ -457,10 +462,25 @@ export const registerIpcHandlers = (getWin: () => BrowserWindow | null): void =>
     if (
       !senderWin ||
       !activeWin ||
+      activeWin.isDestroyed() ||
+      activeWin.webContents.isDestroyed() ||
+      e.sender.isDestroyed() ||
       senderWin !== activeWin ||
+      e.sender !== activeWin.webContents ||
+      !e.senderFrame ||
       e.senderFrame !== activeWin.webContents.mainFrame
     ) {
       throw new Error('Unauthorized IPC sender')
+    }
+    const packagedEntryUrl = pathToFileURL(join(__dirname, '../renderer/index.html')).href
+    if (
+      !isAuthorizedRendererUrl(
+        e.senderFrame.url || '',
+        process.env['ELECTRON_RENDERER_URL'],
+        packagedEntryUrl
+      )
+    ) {
+      throw new Error('Unauthorized IPC sender origin')
     }
     return activeWin
   }
@@ -482,28 +502,95 @@ export const registerIpcHandlers = (getWin: () => BrowserWindow | null): void =>
     }
     return setupKlingMcp(activeWin, region)
   })
-  ipcMain.handle('kling-mcp:login', async (e, region?: KlingMcpRegion, callbackUrl?: string) => {
-    const activeWin = assertAuthorizedIpcSender(e)
-    if (region !== undefined && !isValidKlingMcpRegion(region)) {
-      return {
-        success: false,
-        state: 'failed' as const,
-        output: '',
-        error: `Unsupported region: ${String(region)}`
+  ipcMain.handle(
+    'kling-mcp:login',
+    async (e, region?: KlingMcpRegion, optionsOrCallbackUrl?: string | KlingMcpLoginOptions) => {
+      const activeWin = assertAuthorizedIpcSender(e)
+      if (region !== undefined && !isValidKlingMcpRegion(region)) {
+        return {
+          success: false,
+          state: 'failed' as const,
+          output: '',
+          error: `Unsupported region: ${String(region)}`
+        }
       }
-    }
-    if (callbackUrl !== undefined && typeof callbackUrl !== 'string') {
-      return {
-        success: false,
-        state: 'failed' as const,
-        output: '',
-        error: 'Invalid callbackUrl parameter'
+
+      let rawCallbackUrl: string | undefined
+      let rawAuthCode: string | undefined
+
+      if (optionsOrCallbackUrl !== undefined) {
+        if (typeof optionsOrCallbackUrl === 'string') {
+          rawCallbackUrl = optionsOrCallbackUrl.trim() || undefined
+        } else if (typeof optionsOrCallbackUrl === 'object' && optionsOrCallbackUrl !== null) {
+          if (
+            optionsOrCallbackUrl.callbackUrl !== undefined &&
+            typeof optionsOrCallbackUrl.callbackUrl !== 'string'
+          ) {
+            return {
+              success: false,
+              state: 'failed' as const,
+              output: '',
+              error: 'Invalid callbackUrl parameter'
+            }
+          }
+          if (
+            optionsOrCallbackUrl.authCode !== undefined &&
+            typeof optionsOrCallbackUrl.authCode !== 'string'
+          ) {
+            return {
+              success: false,
+              state: 'failed' as const,
+              output: '',
+              error: 'Invalid authCode parameter'
+            }
+          }
+          rawCallbackUrl = optionsOrCallbackUrl.callbackUrl?.trim() || undefined
+          rawAuthCode = optionsOrCallbackUrl.authCode?.trim() || undefined
+        } else {
+          return {
+            success: false,
+            state: 'failed' as const,
+            output: '',
+            error: 'Invalid login options parameter'
+          }
+        }
       }
+
+      if (rawCallbackUrl && rawAuthCode) {
+        return {
+          success: false,
+          state: 'failed' as const,
+          output: '',
+          error: 'Provide either callbackUrl or authCode, not both'
+        }
+      }
+
+      let validatedOptions: KlingMcpLoginOptions | undefined
+      if (rawCallbackUrl) {
+        const check = validateOAuthCallbackUrl(rawCallbackUrl)
+        if (!check.valid || !check.normalized) {
+          return {
+            success: false,
+            state: 'failed' as const,
+            output: '',
+            error: check.error || 'Invalid callback URL'
+          }
+        }
+        validatedOptions = { callbackUrl: check.normalized }
+      } else if (rawAuthCode) {
+        const check = validateOAuthAuthCode(rawAuthCode)
+        if (!check.valid || !check.normalized) {
+          return {
+            success: false,
+            state: 'failed' as const,
+            output: '',
+            error: check.error || 'Invalid authorization code'
+          }
+        }
+        validatedOptions = { authCode: check.normalized }
+      }
+
+      return loginKlingMcp(activeWin, region, validatedOptions)
     }
-    return loginKlingMcp(
-      activeWin,
-      region,
-      callbackUrl?.trim() ? { callbackUrl: callbackUrl.trim() } : undefined
-    )
-  })
+  )
 }

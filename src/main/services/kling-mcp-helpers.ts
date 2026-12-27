@@ -30,9 +30,17 @@ export interface KlingMcpSetupResult {
 
 export type KlingMcpLoginState = 'authorized' | 'pending' | 'failed' | 'unverifiable'
 
+export type KlingMcpPendingMode = 'callbackUrl' | 'authCode'
+
+export interface KlingMcpLoginOptions {
+  callbackUrl?: string
+  authCode?: string
+}
+
 export interface KlingMcpLoginResult {
   success: boolean
   state?: KlingMcpLoginState
+  pendingMode?: KlingMcpPendingMode
   warning?: string
   output: string
   error?: string
@@ -116,8 +124,31 @@ const SENSITIVE_OAUTH_PARAMS = new Set([
   'code_verifier',
   'access_token',
   'refresh_token',
-  'client_secret'
+  'id_token',
+  'client_secret',
+  'client_assertion',
+  'token'
 ])
+
+const SENSITIVE_HASH_PARAM_RE =
+  /([#?&])(code|state|code_challenge|code_verifier|access_token|refresh_token|id_token|client_secret|client_assertion|token)=([^&#]*)/gi
+
+const SENSITIVE_HEADER_NAME_RE =
+  /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|x-auth-token|x-access-token|x-refresh-token|x-id-token|x-session-token|x-csrf-token|x-xsrf-token|x-secret|secret)$/i
+
+const SENSITIVE_HEADER_SUBSTR_RE = /(?:auth|token|secret|cookie|api[-_]?key|credential|session)/i
+
+const CROSS_REGION_CREDENTIAL_FIELDS = [
+  'token',
+  'accessToken',
+  'refreshToken',
+  'idToken',
+  'apiKey',
+  'secret',
+  'credentials',
+  'oauth',
+  'authStatus'
+] as const
 
 export const isValidKlingMcpRegion = (region: unknown): region is KlingMcpRegion =>
   region === 'global' || region === 'cn'
@@ -145,6 +176,32 @@ export const isTrustedAuthUrl = (rawUrl: string): boolean => {
   }
 }
 
+export const isAuthorizedRendererUrl = (
+  frameUrl: string,
+  devRendererUrl?: string,
+  packagedEntryUrl?: string
+): boolean => {
+  if (!frameUrl) return false
+  if (devRendererUrl) {
+    const frameOrigin = safeOrigin(frameUrl)
+    const devOrigin = safeOrigin(devRendererUrl)
+    return Boolean(frameOrigin && devOrigin && frameOrigin === devOrigin)
+  }
+  try {
+    const parsed = new URL(frameUrl)
+    if (parsed.protocol !== 'file:' || Boolean(parsed.hostname)) {
+      return false
+    }
+    if (packagedEntryUrl) {
+      const normalizedFrameHref = parsed.href.split('#')[0].split('?')[0]
+      return normalizedFrameHref === packagedEntryUrl
+    }
+    return parsed.pathname.endsWith('.html')
+  } catch {
+    return false
+  }
+}
+
 export const maskOAuthUrl = (rawUrl: string): string => {
   try {
     const parsed = new URL(rawUrl)
@@ -152,6 +209,9 @@ export const maskOAuthUrl = (rawUrl: string): string => {
       if (SENSITIVE_OAUTH_PARAMS.has(key.toLowerCase())) {
         parsed.searchParams.set(key, '***')
       }
+    }
+    if (parsed.hash) {
+      parsed.hash = parsed.hash.replace(SENSITIVE_HASH_PARAM_RE, '$1$2=***')
     }
     return parsed.toString()
   } catch {
@@ -162,13 +222,13 @@ export const maskOAuthUrl = (rawUrl: string): string => {
 export const sanitizeLogOutput = (rawText: string): string => {
   const cleaned = stripAnsi(rawText)
   return cleaned
-    .replace(/https?:\/\/[^\s"'<>]+/g, (url) => maskOAuthUrl(url))
+    .replace(/https?:\/\/[^\s"'<>]+/gi, (url) => maskOAuthUrl(url))
     .replace(/(Authorization:\s*Bearer\s+)[^\s"']+/gi, '$1***')
 }
 
 export const extractAuthUrl = (line: string, expectUrlNext: boolean): string | null => {
   const cleanLine = stripAnsi(line)
-  const match = cleanLine.match(/https?:\/\/[^\s"'<>]+/)
+  const match = cleanLine.match(/https?:\/\/[^\s"'<>]+/i)
   if (!match) return null
   const url = match[0]
   if (expectUrlNext || /\/authorize\b|oauth|client_id=|response_type=/i.test(url)) {
@@ -327,6 +387,86 @@ export const isPluginInstalledFromList = (
   )
 }
 
+const isLoopbackHost = (hostname: string): boolean => {
+  const normalized = hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  return normalized === 'localhost' || normalized === '127.0.0.1' || normalized === '::1'
+}
+
+const hasWhitespaceOrControlChars = (value: string): boolean => {
+  if (/\s/.test(value)) return true
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
+export const validateOAuthCallbackUrl = (
+  rawUrl: string
+): { valid: boolean; normalized?: string; error?: string } => {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) {
+    return { valid: false, error: 'Callback URL is required.' }
+  }
+  if (hasWhitespaceOrControlChars(trimmed)) {
+    return { valid: false, error: 'Callback URL must not contain spaces or control characters.' }
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return { valid: false, error: 'Invalid callback URL format.' }
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, error: 'Callback URL must not contain embedded credentials.' }
+  }
+  if (parsed.protocol === 'http:') {
+    if (!isLoopbackHost(parsed.hostname)) {
+      return {
+        valid: false,
+        error: 'HTTP callback URLs are only allowed for localhost/127.0.0.1/::1 loopback redirects.'
+      }
+    }
+  } else if (parsed.protocol !== 'https:' || !parsed.hostname) {
+    return {
+      valid: false,
+      error: 'Callback URL must use https:// or an http://localhost loopback redirect.'
+    }
+  }
+  const hasCode = Boolean(parsed.searchParams.get('code')?.trim())
+  const hasError = Boolean(parsed.searchParams.get('error')?.trim())
+  if (!hasCode && !hasError) {
+    return {
+      valid: false,
+      error: 'Callback URL must include an OAuth "code" query parameter from the redirect.'
+    }
+  }
+  return { valid: true, normalized: parsed.toString() }
+}
+
+export const validateOAuthAuthCode = (
+  rawCode: string
+): { valid: boolean; normalized?: string; error?: string } => {
+  const trimmed = rawCode.trim()
+  if (!trimmed) {
+    return { valid: false, error: 'Authorization code is required.' }
+  }
+  if (hasWhitespaceOrControlChars(trimmed)) {
+    return {
+      valid: false,
+      error: 'Authorization code must not contain spaces or control characters.'
+    }
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    return {
+      valid: false,
+      error:
+        'Paste only the authorization code here, or use the Callback URL (--callback-url) mode for full redirect URLs.'
+    }
+  }
+  return { valid: true, normalized: trimmed }
+}
+
 export const buildMcpSetPayload = (
   existingServer: Record<string, unknown> | undefined,
   preset: KlingMcpPreset
@@ -334,11 +474,35 @@ export const buildMcpSetPayload = (
   const restExisting: Record<string, unknown> = { ...(existingServer ?? {}) }
   delete restExisting.timeoutMs
 
+  const existingOrigin = safeOrigin(
+    typeof existingServer?.url === 'string' ? existingServer.url : undefined
+  )
+  const targetOrigin = safeOrigin(preset.mcpUrl)
+  const originChanged = !existingOrigin || !targetOrigin || existingOrigin !== targetOrigin
+
+  if (originChanged) {
+    for (const field of CROSS_REGION_CREDENTIAL_FIELDS) {
+      delete restExisting[field]
+    }
+  }
+
   const rawHeaders = existingServer?.headers
   const existingHeaders =
     rawHeaders && typeof rawHeaders === 'object' && !Array.isArray(rawHeaders)
       ? (rawHeaders as Record<string, unknown>)
       : {}
+
+  const sanitizedHeaders: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(existingHeaders)) {
+    if (key.toLowerCase() === 'x-kling-integration') continue
+    if (
+      originChanged &&
+      (SENSITIVE_HEADER_NAME_RE.test(key) || SENSITIVE_HEADER_SUBSTR_RE.test(key))
+    ) {
+      continue
+    }
+    sanitizedHeaders[key] = value
+  }
 
   return {
     ...restExisting,
@@ -347,7 +511,7 @@ export const buildMcpSetPayload = (
     auth: 'oauth',
     enabled: true,
     headers: {
-      ...existingHeaders,
+      ...sanitizedHeaders,
       'X-Kling-Integration': 'Plugin-OpenClaw'
     },
     connectionTimeoutMs: 30000,
@@ -355,21 +519,17 @@ export const buildMcpSetPayload = (
   }
 }
 
-export const buildMcpLoginArgs = (options?: {
-  callbackUrl?: string
-  authCode?: string
-}): string[] => {
+export const buildMcpLoginArgs = (options?: KlingMcpLoginOptions): string[] => {
   const args = ['mcp', 'login', 'kling-ai']
   const callbackUrl = options?.callbackUrl?.trim()
   const authCode = options?.authCode?.trim()
+  if (callbackUrl && authCode) {
+    throw new Error('Specify either callbackUrl or authCode, not both')
+  }
   if (callbackUrl) {
     args.push('--callback-url', callbackUrl)
   } else if (authCode) {
-    if (/^https?:\/\//i.test(authCode)) {
-      args.push('--callback-url', authCode)
-    } else {
-      args.push('--code', authCode)
-    }
+    args.push('--code', authCode)
   }
   return args
 }

@@ -10,6 +10,7 @@ import {
   createLineAccumulator,
   evaluateMcpServerStatus,
   extractAuthUrl,
+  isAuthorizedRendererUrl,
   isLaunchMatchingEndpoint,
   isPassiveDoctorHealthy,
   isPluginInstalledFromList,
@@ -24,9 +25,13 @@ import {
   sanitizeLogOutput,
   shouldFallbackPassiveDoctor,
   stripAnsi,
+  validateOAuthAuthCode,
+  validateOAuthCallbackUrl,
   type KlingMcpCommandResult,
+  type KlingMcpLoginOptions,
   type KlingMcpLoginResult,
   type KlingMcpLoginState,
+  type KlingMcpPendingMode,
   type KlingMcpPreset,
   type KlingMcpRegion,
   type KlingMcpSetupResult,
@@ -45,6 +50,7 @@ export {
   createLineAccumulator,
   evaluateMcpServerStatus,
   extractAuthUrl,
+  isAuthorizedRendererUrl,
   isLaunchMatchingEndpoint,
   isPassiveDoctorHealthy,
   isPluginInstalledFromList,
@@ -58,12 +64,16 @@ export {
   safeOrigin,
   sanitizeLogOutput,
   shouldFallbackPassiveDoctor,
-  stripAnsi
+  stripAnsi,
+  validateOAuthAuthCode,
+  validateOAuthCallbackUrl
 }
 export type {
   KlingMcpCommandResult,
+  KlingMcpLoginOptions,
   KlingMcpLoginResult,
   KlingMcpLoginState,
+  KlingMcpPendingMode,
   KlingMcpPreset,
   KlingMcpRegion,
   KlingMcpSetupResult,
@@ -307,23 +317,51 @@ export const setupKlingMcp = async (
     }
   }
   const preset = KLING_MCP_PRESETS[region]
+  const oppositeRegion: KlingMcpRegion = region === 'global' ? 'cn' : 'global'
+  const oppositePreset = KLING_MCP_PRESETS[oppositeRegion]
   const existingConfig = await readOpenClawConfig()
 
   let alreadyInstalled = isPluginInstalledInConfig(existingConfig, preset)
-  if (!alreadyInstalled) {
+  let oppositeInstalled = isPluginInstalledInConfig(existingConfig, oppositePreset)
+  if (!alreadyInstalled || !oppositeInstalled) {
     const listRes = await runOpenClaw(win, ['plugins', 'list', '--json'], 30000, { silent: true })
-    if (
-      listRes.exitCode === 0 &&
-      isPluginInstalledFromList(listRes.stdout || listRes.output, preset)
-    ) {
-      alreadyInstalled = true
+    if (listRes.exitCode === 0) {
+      const listOutput = listRes.stdout || listRes.output
+      if (!alreadyInstalled && isPluginInstalledFromList(listOutput, preset)) {
+        alreadyInstalled = true
+      }
+      if (!oppositeInstalled && isPluginInstalledFromList(listOutput, oppositePreset)) {
+        oppositeInstalled = true
+      }
+    }
+  }
+
+  if (oppositeInstalled) {
+    sendLog(
+      win,
+      `[Kling AI] Disabling opposite region plugin (${oppositePreset.pluginId}) to avoid skill collisions...`
+    )
+    const disableRes = await runOpenClaw(
+      win,
+      ['plugins', 'disable', oppositePreset.pluginId],
+      30000
+    )
+    if (disableRes.exitCode !== 0) {
+      return {
+        success: false,
+        region,
+        mcpUrl: preset.mcpUrl,
+        error:
+          disableRes.output ||
+          `Failed to disable opposite region plugin (${oppositePreset.pluginId}, exit code ${disableRes.exitCode})`
+      }
     }
   }
 
   if (alreadyInstalled) {
     sendLog(
       win,
-      `[Kling AI] OpenClaw plugin (${preset.pluginId}) is already installed; skipping reinstall.`
+      `[Kling AI] OpenClaw plugin (${preset.pluginId}) is already installed; ensuring it is enabled.`
     )
   } else {
     sendLog(win, `[Kling AI] Installing OpenClaw plugin (${preset.pluginSpec})...`)
@@ -345,8 +383,24 @@ export const setupKlingMcp = async (
     if (pluginRes.exitCode !== 0 && /already exists/i.test(pluginRes.output)) {
       sendLog(
         win,
-        `[Kling AI] OpenClaw plugin (${preset.pluginId}) already exists; continuing setup.`
+        `[Kling AI] OpenClaw plugin (${preset.pluginId}) already exists; ensuring it is enabled.`
       )
+    }
+  }
+
+  const pluginEnableRes = await runOpenClaw(
+    win,
+    ['plugins', 'enable', '--accept-capabilities', preset.pluginId],
+    30000
+  )
+  if (pluginEnableRes.exitCode !== 0) {
+    return {
+      success: false,
+      region,
+      mcpUrl: preset.mcpUrl,
+      error:
+        pluginEnableRes.output ||
+        `Failed to enable Kling AI OpenClaw plugin (${preset.pluginId}, exit code ${pluginEnableRes.exitCode})`
     }
   }
 
@@ -474,7 +528,7 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 export const loginKlingMcp = async (
   win: BrowserWindow | null,
   expectedRegion?: KlingMcpRegion,
-  options?: { callbackUrl?: string; authCode?: string; maxWaitMs?: number; pollIntervalMs?: number }
+  options?: KlingMcpLoginOptions & { maxWaitMs?: number; pollIntervalMs?: number }
 ): Promise<KlingMcpLoginResult> => {
   if (expectedRegion !== undefined && !isValidKlingMcpRegion(expectedRegion)) {
     return {
@@ -483,6 +537,43 @@ export const loginKlingMcp = async (
       output: '',
       error: `Unsupported region: ${String(expectedRegion)}`
     }
+  }
+
+  const rawCallbackUrl = options?.callbackUrl?.trim()
+  const rawAuthCode = options?.authCode?.trim()
+  if (rawCallbackUrl && rawAuthCode) {
+    return {
+      success: false,
+      state: 'failed',
+      output: '',
+      error:
+        'Provide either a callback URL (--callback-url) or an authorization code (--code), not both.'
+    }
+  }
+
+  let normalizedOptions: KlingMcpLoginOptions | undefined
+  if (rawCallbackUrl) {
+    const check = validateOAuthCallbackUrl(rawCallbackUrl)
+    if (!check.valid || !check.normalized) {
+      return {
+        success: false,
+        state: 'failed',
+        output: '',
+        error: check.error || 'Invalid callback URL'
+      }
+    }
+    normalizedOptions = { callbackUrl: check.normalized }
+  } else if (rawAuthCode) {
+    const check = validateOAuthAuthCode(rawAuthCode)
+    if (!check.valid || !check.normalized) {
+      return {
+        success: false,
+        state: 'failed',
+        output: '',
+        error: check.error || 'Invalid authorization code'
+      }
+    }
+    normalizedOptions = { authCode: check.normalized }
   }
 
   const current = await getKlingMcpStatus()
@@ -509,11 +600,11 @@ export const loginKlingMcp = async (
     }
   }
 
-  const loginArgs = buildMcpLoginArgs(options)
+  const loginArgs = buildMcpLoginArgs(normalizedOptions)
 
   sendLog(win, `[Kling AI] Starting OAuth login for ${current.mcpUrl}...`)
   const loginRes = await runOpenClaw(win, loginArgs, LOGIN_TIMEOUT_MS, {
-    openAuthUrl: true
+    openAuthUrl: !normalizedOptions
   })
   if (loginRes.exitCode !== 0) {
     return {
@@ -561,14 +652,18 @@ export const loginKlingMcp = async (
   }
 
   if (lastEval.state !== 'authorized') {
-    const manualHint = /--callback-url/i.test(loginRes.output)
-      ? ' Complete browser approval or paste the callback URL (--callback-url) if redirect could not reach localhost.'
-      : /--code\s+<code>/i.test(loginRes.output)
-        ? ' Complete browser approval or retry with --code if callback was blocked.'
-        : ''
+    const pendingMode: KlingMcpPendingMode =
+      /--code\s+<code>/i.test(loginRes.output) && !/--callback-url/i.test(loginRes.output)
+        ? 'authCode'
+        : 'callbackUrl'
+    const manualHint =
+      pendingMode === 'callbackUrl'
+        ? ' Complete browser approval or paste the redirect callback URL (--callback-url) below if redirect could not reach localhost.'
+        : ' Complete browser approval or paste the authorization code (--code) below.'
     return {
       success: false,
       state: lastEval.state,
+      pendingMode: lastEval.state === 'pending' ? pendingMode : undefined,
       output: [loginRes.output, lastStatusOutput].filter(Boolean).join('\n'),
       error: `${lastEval.reason || 'OAuth authorization is incomplete.'}${manualHint}`
     }

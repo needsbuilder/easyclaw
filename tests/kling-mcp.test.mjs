@@ -6,6 +6,7 @@ import {
   createLineAccumulator,
   evaluateMcpServerStatus,
   extractAuthUrl,
+  isAuthorizedRendererUrl,
   isLaunchMatchingEndpoint,
   isPassiveDoctorHealthy,
   isPluginInstalledFromList,
@@ -17,7 +18,9 @@ import {
   parseTrailingJson,
   sanitizeLogOutput,
   shouldFallbackPassiveDoctor,
-  stripAnsi
+  stripAnsi,
+  validateOAuthAuthCode,
+  validateOAuthCallbackUrl
 } from '../src/main/services/kling-mcp-helpers.ts'
 
 test('stripAnsi and parseTrailingJson tolerate ANSI codes and split JSON chunks', () => {
@@ -106,16 +109,19 @@ test('auth URL sanitization masks sensitive OAuth query params across logs', () 
   assert.equal(isTrustedAuthUrl('https://evil.example/auth/authorize'), false)
 
   const rawUrl =
-    'https://kling.ai/auth/authorize?client_id=pub&state=s3cret&code=c0de&code_challenge=ch4lleng3'
+    'HTTPS://kling.ai/auth/authorize?client_id=pub&state=s3cret&code=c0de&id_token=idt_secret&code_challenge=ch4lleng3#id_token=frag_idt&access_token=frag_tok'
   const masked = maskOAuthUrl(rawUrl)
   assert.match(masked, /client_id=pub/)
   assert.match(masked, /state=\*\*\*/)
   assert.match(masked, /code=\*\*\*/)
+  assert.match(masked, /id_token=\*\*\*/)
   assert.match(masked, /code_challenge=\*\*\*/)
+  assert.doesNotMatch(masked, /idt_secret|frag_idt|frag_tok/)
 
   const sanitizedLog = sanitizeLogOutput(`Open URL: ${rawUrl}`)
-  assert.doesNotMatch(sanitizedLog, /s3cret|c0de|ch4lleng3/)
+  assert.doesNotMatch(sanitizedLog, /s3cret|c0de|ch4lleng3|idt_secret|frag_idt|frag_tok/)
   assert.match(sanitizedLog, /state=\*\*\*/)
+  assert.match(sanitizedLog, /#id_token=\*\*\*&access_token=\*\*\*/)
 
   assert.equal(extractAuthUrl(`Authorize here: ${rawUrl}`, false), rawUrl)
   assert.equal(isValidKlingMcpRegion('global'), true)
@@ -150,20 +156,30 @@ test('KLING_MCP_PRESETS uses publisher-qualified ClawHub specs and detects insta
   )
 })
 
-test('buildMcpSetPayload preserves security flags and sets requestTimeoutMs', () => {
+test('buildMcpSetPayload strips sensitive cross-origin headers/credentials and preserves OpenClaw control keys', () => {
   const merged = buildMcpSetPayload(
     {
       url: 'https://kling.ai/mcp/plugin',
-      include: ['text_to_image'],
-      approval: 'prompt',
+      toolFilter: { include: ['text_to_image'], exclude: ['element_delete'] },
+      codex: { defaultToolsApprovalMode: 'auto' },
+      token: 'stale-token',
+      oauth: { accessToken: 'stale-access' },
       timeoutMs: 60000,
-      headers: { 'X-Custom': '1' }
+      headers: {
+        'X-Custom': '1',
+        Cookie: 'session=secret',
+        'X-Api-Key': 'global-key',
+        Authorization: 'Bearer secret-bearer',
+        'x-kling-integration': 'Old-Integration'
+      }
     },
     KLING_MCP_PRESETS.cn
   )
   assert.equal(merged.url, 'https://klingai.com/mcp/plugin')
-  assert.deepEqual(merged.include, ['text_to_image'])
-  assert.equal(merged.approval, 'prompt')
+  assert.deepEqual(merged.toolFilter, { include: ['text_to_image'], exclude: ['element_delete'] })
+  assert.deepEqual(merged.codex, { defaultToolsApprovalMode: 'auto' })
+  assert.equal('token' in merged, false)
+  assert.equal('oauth' in merged, false)
   assert.equal(merged.requestTimeoutMs, 60000)
   assert.equal('timeoutMs' in merged, false)
   assert.deepEqual(merged.headers, {
@@ -172,7 +188,20 @@ test('buildMcpSetPayload preserves security flags and sets requestTimeoutMs', ()
   })
 })
 
-test('buildMcpLoginArgs supports --callback-url and --code cleanly', () => {
+test('validateOAuthCallbackUrl, validateOAuthAuthCode, and buildMcpLoginArgs enforce separation and safety', () => {
+  assert.equal(
+    validateOAuthCallbackUrl('http://127.0.0.1:4321/callback?code=abc&state=123').valid,
+    true
+  )
+  assert.equal(validateOAuthCallbackUrl('https://app.klingai.com/callback?code=abc').valid, true)
+  assert.equal(validateOAuthCallbackUrl('http://evil.example/callback?code=abc').valid, false)
+  assert.equal(validateOAuthCallbackUrl('http://127.0.0.1:4321/callback').valid, false)
+  assert.equal(validateOAuthCallbackUrl('javascript:alert(1)').valid, false)
+
+  assert.equal(validateOAuthAuthCode('offline_code_123').valid, true)
+  assert.equal(validateOAuthAuthCode('http://127.0.0.1:4321/callback?code=abc').valid, false)
+  assert.equal(validateOAuthAuthCode('code with spaces').valid, false)
+
   assert.deepEqual(
     buildMcpLoginArgs({ callbackUrl: 'http://127.0.0.1:4321/callback?code=abc&state=123' }),
     [
@@ -190,6 +219,37 @@ test('buildMcpLoginArgs supports --callback-url and --code cleanly', () => {
     '--code',
     'offline_code'
   ])
+  assert.throws(() =>
+    buildMcpLoginArgs({
+      callbackUrl: 'http://127.0.0.1:4321/callback?code=abc',
+      authCode: 'offline_code'
+    })
+  )
+})
+
+test('isAuthorizedRendererUrl enforces dev origin or packaged file entry URL', () => {
+  assert.equal(
+    isAuthorizedRendererUrl('http://localhost:5173/#/dashboard', 'http://localhost:5173'),
+    true
+  )
+  assert.equal(isAuthorizedRendererUrl('https://evil.example/', 'http://localhost:5173'), false)
+  assert.equal(
+    isAuthorizedRendererUrl(
+      'file:///Applications/EasyClaw.app/Contents/Resources/app.asar/out/renderer/index.html',
+      undefined,
+      'file:///Applications/EasyClaw.app/Contents/Resources/app.asar/out/renderer/index.html'
+    ),
+    true
+  )
+  assert.equal(
+    isAuthorizedRendererUrl(
+      'file:///tmp/evil.html',
+      undefined,
+      'file:///Applications/EasyClaw.app/Contents/Resources/app.asar/out/renderer/index.html'
+    ),
+    false
+  )
+  assert.equal(isAuthorizedRendererUrl('https://evil.example/'), false)
 })
 
 test('doctor fallback rejects 502 probe failures and unauthenticated warnings', () => {

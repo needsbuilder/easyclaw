@@ -148,10 +148,11 @@ interface ElectronAPI {
     }>
     login: (
       region?: 'global' | 'cn',
-      callbackUrl?: string
+      options?: string | { callbackUrl?: string; authCode?: string }
     ) => Promise<{
       success: boolean
       state?: 'authorized' | 'pending' | 'failed' | 'unverifiable'
+      pendingMode?: 'callbackUrl' | 'authCode'
       warning?: string
       output: string
       error?: string

@@ -6,6 +6,7 @@ import Button from './Button'
 import LogViewer from './LogViewer'
 
 type KlingMcpRegion = 'global' | 'cn'
+type KlingMcpPendingMode = 'callbackUrl' | 'authCode'
 
 interface KlingMcpStatus {
   installed: boolean
@@ -44,10 +45,13 @@ export default function KlingMcpModal({ onClose }: { onClose: () => void }): Rea
   const [region, setRegion] = useState<KlingMcpRegion>('global')
   const [status, setStatus] = useState<KlingMcpStatus | null>(null)
   const [phase, setPhase] = useState<
-    'idle' | 'configuring' | 'configured' | 'partial' | 'loggingIn' | 'ready' | 'error'
+    'idle' | 'configuring' | 'configured' | 'partial' | 'pending' | 'loggingIn' | 'ready' | 'error'
   >('idle')
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [warningMsg, setWarningMsg] = useState<string | null>(null)
+  const [pendingMode, setPendingMode] = useState<KlingMcpPendingMode>('callbackUrl')
+  const [pendingInput, setPendingInput] = useState('')
+  const [pendingInputError, setPendingInputError] = useState<string | null>(null)
 
   useEffect(() => {
     window.electronAPI.klingMcp
@@ -74,6 +78,8 @@ export default function KlingMcpModal({ onClose }: { onClose: () => void }): Rea
     clearLogs()
     setErrorMsg(null)
     setWarningMsg(null)
+    setPendingInput('')
+    setPendingInputError(null)
     setPhase('configuring')
     try {
       const res = await window.electronAPI.klingMcp.setup(region)
@@ -100,18 +106,64 @@ export default function KlingMcpModal({ onClose }: { onClose: () => void }): Rea
     }
   }
 
-  const handleLogin = async (): Promise<void> => {
+  const validatePendingInput = (mode: KlingMcpPendingMode, rawValue: string): string | null => {
+    const trimmed = rawValue.trim()
+    if (!trimmed) {
+      return mode === 'callbackUrl'
+        ? t('klingMcp.callbackUrlRequired')
+        : t('klingMcp.authCodeRequired')
+    }
+    if (mode === 'callbackUrl') {
+      try {
+        const parsed = new URL(trimmed)
+        const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+        const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1'
+        const validScheme =
+          parsed.protocol === 'https:' || (parsed.protocol === 'http:' && isLoopback)
+        if (!validScheme || parsed.username || parsed.password) {
+          return t('klingMcp.callbackUrlInvalid')
+        }
+        if (!parsed.searchParams.get('code')?.trim() && !parsed.searchParams.get('error')?.trim()) {
+          return t('klingMcp.callbackUrlInvalid')
+        }
+      } catch {
+        return t('klingMcp.callbackUrlInvalid')
+      }
+    } else {
+      const hasCtrlOrSpace =
+        /\s/.test(trimmed) ||
+        Array.from(trimmed).some((ch) => {
+          const code = ch.charCodeAt(0)
+          return code <= 0x1f || code === 0x7f
+        })
+      if (hasCtrlOrSpace || /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+        return t('klingMcp.authCodeInvalid')
+      }
+    }
+    return null
+  }
+
+  const handleLogin = async (overrideOptions?: {
+    callbackUrl?: string
+    authCode?: string
+  }): Promise<void> => {
     clearLogs()
     setErrorMsg(null)
     setWarningMsg(null)
+    setPendingInputError(null)
     setPhase('loggingIn')
     try {
-      const res = await window.electronAPI.klingMcp.login(region)
+      const res = await window.electronAPI.klingMcp.login(region, overrideOptions)
       if (res.success) {
+        setPendingInput('')
         if (res.warning) {
           setWarningMsg(res.warning)
         }
         setPhase(res.warning || res.state === 'unverifiable' ? 'partial' : 'ready')
+      } else if (res.state === 'pending') {
+        setPendingMode(res.pendingMode ?? 'callbackUrl')
+        setWarningMsg(res.error || t('klingMcp.pendingHint'))
+        setPhase('pending')
       } else {
         setErrorMsg(res.error || t('klingMcp.loginFailed'))
         setPhase('error')
@@ -122,9 +174,19 @@ export default function KlingMcpModal({ onClose }: { onClose: () => void }): Rea
     }
   }
 
+  const handleSubmitPending = async (): Promise<void> => {
+    const validationError = validatePendingInput(pendingMode, pendingInput)
+    if (validationError) {
+      setPendingInputError(validationError)
+      return
+    }
+    const value = pendingInput.trim()
+    await handleLogin(pendingMode === 'callbackUrl' ? { callbackUrl: value } : { authCode: value })
+  }
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <div className="glass-card w-full max-w-lg mx-4 p-6 space-y-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <div className="glass-card w-full max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto p-5 space-y-3.5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <img
@@ -181,7 +243,14 @@ export default function KlingMcpModal({ onClose }: { onClose: () => void }): Rea
                     setRegion(key)
                     setErrorMsg(null)
                     setWarningMsg(null)
-                    if (phase === 'ready' || phase === 'error' || phase === 'partial') {
+                    setPendingInput('')
+                    setPendingInputError(null)
+                    if (
+                      phase === 'ready' ||
+                      phase === 'error' ||
+                      phase === 'partial' ||
+                      phase === 'pending'
+                    ) {
                       setPhase(status?.installed ? 'configured' : 'idle')
                     }
                   }}
@@ -238,11 +307,80 @@ export default function KlingMcpModal({ onClose }: { onClose: () => void }): Rea
           </p>
         )}
 
+        {phase === 'pending' && (
+          <div className="glass-card !rounded-xl p-3 space-y-2 border border-warning/40 bg-warning/5">
+            <p className="text-xs text-warning font-medium break-words">
+              {warningMsg || t('klingMcp.pendingHint')}
+            </p>
+            <div className="flex items-center gap-1.5 text-[10px]">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setPendingMode('callbackUrl')
+                  setPendingInputError(null)
+                }}
+                className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                  pendingMode === 'callbackUrl'
+                    ? 'bg-primary/20 text-primary border border-primary/40'
+                    : 'bg-white/5 text-text-muted border border-white/10'
+                }`}
+              >
+                {t('klingMcp.callbackMode')}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setPendingMode('authCode')
+                  setPendingInputError(null)
+                }}
+                className={`px-2 py-1 rounded-md font-semibold cursor-pointer ${
+                  pendingMode === 'authCode'
+                    ? 'bg-primary/20 text-primary border border-primary/40'
+                    : 'bg-white/5 text-text-muted border border-white/10'
+                }`}
+              >
+                {t('klingMcp.authCodeMode')}
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={pendingInput}
+                disabled={busy}
+                onChange={(e) => {
+                  setPendingInput(e.target.value)
+                  if (pendingInputError) setPendingInputError(null)
+                }}
+                placeholder={
+                  pendingMode === 'callbackUrl'
+                    ? t('klingMcp.callbackUrlPlaceholder')
+                    : t('klingMcp.authCodePlaceholder')
+                }
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-black/30 border border-white/15 text-xs font-mono text-text focus:outline-none focus:border-primary/60"
+              />
+              <Button
+                variant="primary"
+                size="sm"
+                loading={busy}
+                disabled={busy || !configuredMatchesSelection}
+                onClick={() => void handleSubmitPending()}
+              >
+                {t('klingMcp.submitCallback')}
+              </Button>
+            </div>
+            {pendingInputError && (
+              <p className="text-[11px] text-error break-words">{pendingInputError}</p>
+            )}
+          </div>
+        )}
+
         {phase === 'ready' && configuredMatchesSelection && (
           <p className="text-xs text-success font-medium">{t('klingMcp.readyHint')}</p>
         )}
 
-        {warningMsg && phase !== 'partial' && (
+        {warningMsg && phase !== 'partial' && phase !== 'pending' && (
           <p className="text-xs text-warning break-words">
             {t('klingMcp.partialHint', { warning: warningMsg })}
           </p>
@@ -290,7 +428,7 @@ export default function KlingMcpModal({ onClose }: { onClose: () => void }): Rea
               size="sm"
               loading={phase === 'loggingIn'}
               disabled={busy || !configuredMatchesSelection}
-              onClick={handleLogin}
+              onClick={() => void handleLogin()}
             >
               {t('klingMcp.oauthLogin')}
             </Button>
