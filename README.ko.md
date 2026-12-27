@@ -47,6 +47,7 @@
 - **AI 제공사 선택** — Anthropic, Google Gemini, OpenAI, MiniMax, GLM 지원
 - **텔레그램 연동** — 텔레그램 봇을 통해 어디서든 AI 에이전트 사용
 - **크로스 플랫폼** — macOS (Intel + Apple Silicon) / Windows 지원
+- **Kling AI MCP 프리셋** — Global(`https://kling.ai/mcp/plugin`) 및 중국 본토(`https://klingai.com/mcp/plugin`) 원격 MCP 원클릭 설정 지원 (Kling 4.5 Preview `kling-video-v4_5_preview`, `draft_to_final_video`, Image 4.0, Audio 1.0 — [설정 가이드](docs/kling-mcp.md))
 
 ## 다운로드
 

@@ -99,5 +99,35 @@
   },
   "logViewer": {
     "waiting": "Waiting..."
+  },
+  "klingMcp": {
+    "cardTitle": "Kling AI MCP",
+    "title": "Kling AI Remote MCP",
+    "subtitle": "Connect OpenClaw to Kling AI video, image & audio generation",
+    "highlights": "Includes Kling 4.5 Preview (kling-video-v4_5_preview), draft_to_final_video, Image 4.0, and Audio 1.0.",
+    "selectRegion": "Select Kling AI Region",
+    "regionGlobal": "Global",
+    "regionCn": "China Mainland",
+    "configure": "Configure Kling AI MCP",
+    "reconfigure": "Reconfigure MCP",
+    "oauthLogin": "OAuth Login & Verify",
+    "configuredHint": "Kling AI MCP configured. Click OAuth Login & Verify to authorize your account.",
+    "partialHint": "Kling AI MCP was added with warnings: {{warning}}",
+    "regionMismatchHint": "Selected region differs from the currently configured MCP server. Click Reconfigure MCP before logging in.",
+    "readyHint": "Kling AI MCP is connected and verified for OpenClaw.",
+    "pendingHint": "OAuth authorization is pending. Finish approving in your browser, or paste the redirect callback URL / authorization code below to complete setup.",
+    "callbackMode": "Callback URL (--callback-url)",
+    "authCodeMode": "Auth Code (--code)",
+    "callbackUrlPlaceholder": "http://127.0.0.1:.../callback?code=...&state=...",
+    "authCodePlaceholder": "Paste authorization code (for offline CLI)",
+    "callbackUrlRequired": "Please paste the OAuth redirect callback URL.",
+    "callbackUrlInvalid": "Enter a valid https:// or http://localhost loopback redirect URL containing ?code=.",
+    "authCodeRequired": "Please paste the authorization code.",
+    "authCodeInvalid": "Enter the raw authorization code without spaces or URL scheme.",
+    "submitCallback": "Complete OAuth",
+    "setupFailed": "Failed to configure Kling AI Remote MCP.",
+    "loginFailed": "OAuth login or verification did not complete.",
+    "guideLink": "Setup Guide",
+    "consoleLink": "Developer Console"
   }
 }

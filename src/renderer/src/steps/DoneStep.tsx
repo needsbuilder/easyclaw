@@ -7,7 +7,9 @@ import LogViewer from '../components/LogViewer'
 import ManagementModal from '../components/ManagementModal'
 import ProviderSwitchModal from '../components/ProviderSwitchModal'
 import DiagnosticModal from '../components/DiagnosticModal'
+import KlingMcpModal from '../components/KlingMcpModal'
 import LanguageSwitcher from '../components/LanguageSwitcher'
+import klingLogo from '../assets/kling-logo.png'
 import { useManagement } from '../hooks/useManagement'
 
 const UPDATE_CHECK_INTERVAL = 30 * 60 * 1000 // 30 min
@@ -34,6 +36,7 @@ export default function DoneStep({
   const [currentModel, setCurrentModel] = useState<string | null>(null)
   const [currentProvider, setCurrentProvider] = useState<string | undefined>()
   const [showProviderModal, setShowProviderModal] = useState(false)
+  const [showKlingModal, setShowKlingModal] = useState(false)
 
   // OpenClaw update state
   const [openclawUpdate, setOpenclawUpdate] = useState<{
@@ -535,6 +538,14 @@ export default function DoneStep({
           <span className="text-[11px] font-bold flex-1 text-left">{t('done.reset')}</span>
         </button>
         <button
+          onClick={() => setShowKlingModal(true)}
+          className="glass-card flex items-center gap-2 px-3 py-2 cursor-pointer hover:border-primary/40 transition-all duration-200"
+        >
+          <img src={klingLogo} alt="Kling AI" className="w-4 h-4 rounded-sm object-contain" />
+          <span className="text-[11px] font-bold flex-1 text-left">{t('klingMcp.cardTitle')}</span>
+        </button>
+
+        <button
           onClick={uninstall.open}
           className="glass-card flex items-center gap-2 px-3 py-2 cursor-pointer hover:border-error/40 transition-all duration-200"
         >
@@ -672,6 +683,9 @@ export default function DoneStep({
           onClose={backup.closeBackup}
         />
       )}
+
+      {/* ─── Kling AI MCP modal ─── */}
+      {showKlingModal && <KlingMcpModal onClose={() => setShowKlingModal(false)} />}
 
       {/* ─── Provider switch modal ─── */}
       {showProviderModal && (

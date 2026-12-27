@@ -97,16 +97,11 @@ export const checkWslState = async (): Promise<WslState> => {
 /** Run command via bash -lc inside WSL Ubuntu (sources nvm if present) */
 export const runInWsl = (script: string, timeout = 30000): Promise<string> =>
   new Promise((resolve, reject) => {
-    const child = spawn('wsl', [
-      '-d',
-      WSL_DISTRO,
-      '-u',
-      WSL_USER,
-      '--',
-      'bash',
-      '-lc',
-      WSL_NVM_INIT + script
-    ])
+    const child = spawn(
+      'wsl',
+      ['-d', WSL_DISTRO, '-u', WSL_USER, '--', 'bash', '-lc', WSL_NVM_INIT + script],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    )
     const timer = setTimeout(() => {
       child.kill()
       reject(new Error('timeout'))
@@ -133,39 +128,48 @@ export const runInWsl = (script: string, timeout = 30000): Promise<string> =>
 export const runInWslStreaming = (
   script: string,
   onLine: (line: string) => void,
-  timeout = 30000
+  timeout = 30000,
+  onStderrLine?: (line: string) => void
 ): Promise<void> =>
   new Promise((resolve, reject) => {
-    const child = spawn('wsl', [
-      '-d',
-      WSL_DISTRO,
-      '-u',
-      WSL_USER,
-      '--',
-      'bash',
-      '-lc',
-      WSL_NVM_INIT + script
-    ])
+    const child = spawn(
+      'wsl',
+      ['-d', WSL_DISTRO, '-u', WSL_USER, '--', 'bash', '-lc', WSL_NVM_INIT + script],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    )
     const timer = setTimeout(() => {
       child.kill()
       reject(new Error('timeout'))
     }, timeout)
+    let stdoutBuf = ''
+    let stderrChunkBuf = ''
     let stderrBuf = ''
-    const flush = (chunk: string): void => {
-      const lines = chunk.replace(/\0/g, '').split(/\r?\n/)
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (trimmed) onLine(trimmed)
+    const emitBuffered = (
+      buf: string,
+      chunk: string,
+      emit: (line: string) => void,
+      flushAll = false
+    ): string => {
+      const combined = buf + chunk.replace(/\0/g, '')
+      const parts = combined.split(/\r?\n/)
+      const rest = flushAll ? '' : (parts.pop() ?? '')
+      for (const line of parts) {
+        if (line.length > 0) emit(line)
       }
+      return rest
     }
-    child.stdout.on('data', (d) => flush(d.toString()))
+    child.stdout.on('data', (d) => {
+      stdoutBuf = emitBuffered(stdoutBuf, d.toString(), onLine, false)
+    })
     child.stderr.on('data', (d) => {
       const s = d.toString()
       stderrBuf += s
-      flush(s)
+      stderrChunkBuf = emitBuffered(stderrChunkBuf, s, onStderrLine ?? onLine, false)
     })
     child.on('close', (code) => {
       clearTimeout(timer)
+      stdoutBuf = emitBuffered(stdoutBuf, '', onLine, true)
+      stderrChunkBuf = emitBuffered(stderrChunkBuf, '', onStderrLine ?? onLine, true)
       if (code === 0) resolve()
       else reject(new Error(stderrBuf.replace(/\0/g, '').trim() || `exit ${code}`))
     })

@@ -99,5 +99,35 @@
   },
   "logViewer": {
     "waiting": "等待中..."
+  },
+  "klingMcp": {
+    "cardTitle": "可灵 Kling MCP",
+    "title": "可灵 Kling AI 远程 MCP",
+    "subtitle": "为 OpenClaw 一键配置可灵视频、图像与音频生成能力",
+    "highlights": "支持 Kling 4.5 Preview（kling-video-v4_5_preview）、draft_to_final_video 首尾帧草稿精修、Image 4.0 与 Audio 1.0。",
+    "selectRegion": "选择服务区域",
+    "regionGlobal": "国际站 (Global)",
+    "regionCn": "国内站 (China Mainland)",
+    "configure": "配置可灵 MCP",
+    "reconfigure": "重新配置 MCP",
+    "oauthLogin": "OAuth 登录并校验",
+    "configuredHint": "已完成可灵 MCP 配置，请点击「OAuth 登录并校验」完成账号授权。",
+    "partialHint": "可灵 MCP 已写入配置，但存在部分警告：{{warning}}",
+    "regionMismatchHint": "当前所选服务区域与已配置区域不一致，请先点击「重新配置 MCP」，再进行 OAuth 登录。",
+    "readyHint": "可灵 AI Remote MCP 已连接并通过校验。",
+    "pendingHint": "OAuth 授权待完成：请在浏览器中完成同意，或在下方粘贴重定向回调 URL / 授权码以完成验证。",
+    "callbackMode": "回调 URL (--callback-url)",
+    "authCodeMode": "离线授权码 (--code)",
+    "callbackUrlPlaceholder": "http://127.0.0.1:.../callback?code=...&state=...",
+    "authCodePlaceholder": "粘贴离线授权码（不含完整 URL）",
+    "callbackUrlRequired": "请粘贴 OAuth 重定向回调 URL。",
+    "callbackUrlInvalid": "请输入包含 ?code= 参数的有效 https:// 或 http://localhost 本地回调 URL。",
+    "authCodeRequired": "请粘贴授权码。",
+    "authCodeInvalid": "请输入纯授权码（不要包含空格或 URL 协议前缀）。",
+    "submitCallback": "完成授权",
+    "setupFailed": "配置可灵 AI Remote MCP 失败。",
+    "loginFailed": "OAuth 授权或连通性校验未完成。",
+    "guideLink": "接入指南",
+    "consoleLink": "开发者控制台"
   }
 }

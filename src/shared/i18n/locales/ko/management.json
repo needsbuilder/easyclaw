@@ -99,5 +99,35 @@
   },
   "logViewer": {
     "waiting": "대기 중..."
+  },
+  "klingMcp": {
+    "cardTitle": "Kling AI MCP",
+    "title": "Kling AI Remote MCP",
+    "subtitle": "OpenClaw에 Kling AI 영상·이미지·오디오 생성 기능을 연결합니다",
+    "highlights": "Kling 4.5 Preview(kling-video-v4_5_preview), draft_to_final_video, Image 4.0, Audio 1.0을 지원합니다.",
+    "selectRegion": "Kling AI 리전 선택",
+    "regionGlobal": "Global",
+    "regionCn": "중국 본토 (China Mainland)",
+    "configure": "Kling AI MCP 설정",
+    "reconfigure": "MCP 다시 설정",
+    "oauthLogin": "OAuth 로그인 및 확인",
+    "configuredHint": "Kling AI MCP가 설정되었습니다. OAuth 로그인 및 확인을 눌러 계정을 인증하세요.",
+    "partialHint": "Kling AI MCP가 설정되었으나 일부 경고가 있습니다: {{warning}}",
+    "regionMismatchHint": "선택한 리전이 현재 설정된 MCP 서버와 다릅니다. 먼저 MCP 다시 설정을 클릭하세요.",
+    "readyHint": "Kling AI Remote MCP가 연결되고 검증되었습니다.",
+    "pendingHint": "OAuth 인증이 대기 중입니다. 브라우저에서 승인을 완료하거나 아래에 리디렉션 콜백 URL 또는 인증 코드를 붙여넣으세요.",
+    "callbackMode": "콜백 URL (--callback-url)",
+    "authCodeMode": "인증 코드 (--code)",
+    "callbackUrlPlaceholder": "http://127.0.0.1:.../callback?code=...&state=...",
+    "authCodePlaceholder": "오프라인 CLI용 인증 코드 붙여넣기",
+    "callbackUrlRequired": "OAuth 리디렉션 콜백 URL을 입력하세요.",
+    "callbackUrlInvalid": "?code=가 포함된 유효한 https:// 또는 http://localhost 루프백 리디렉션 URL을 입력하세요.",
+    "authCodeRequired": "인증 코드를 입력하세요.",
+    "authCodeInvalid": "공백이나 URL 스킴 없이 인증 코드만 입력하세요.",
+    "submitCallback": "인증 완료",
+    "setupFailed": "Kling AI Remote MCP 설정에 실패했습니다.",
+    "loginFailed": "OAuth 로그인 또는 상태 확인이 완료되지 않았습니다.",
+    "guideLink": "설정 가이드",
+    "consoleLink": "개발자 콘솔"
   }
 }

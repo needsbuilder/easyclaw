@@ -47,6 +47,7 @@ EasyClawは、[OpenClaw](https://github.com/openclaw/openclaw) AIエージェン
 - **複数のAIプロバイダー** — Anthropic、Google Gemini、OpenAI、MiniMax、GLMに対応
 - **Telegram連携** — Telegramボットを通じてどこからでもAIエージェントを利用
 - **クロスプラットフォーム** — macOS（Intel + Apple Silicon）/ Windows対応
+- **Kling AI MCP プリセット** — Global（`https://kling.ai/mcp/plugin`）および中国本土（`https://klingai.com/mcp/plugin`）向けリモート MCP をワンクリック設定（Kling 4.5 Preview `kling-video-v4_5_preview`、`draft_to_final_video`、Image 4.0、Audio 1.0 対応・[セットアップガイド](docs/kling-mcp.md)）
 
 ## ダウンロード
 

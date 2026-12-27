@@ -47,6 +47,7 @@ EasyClaw 是一个桌面安装器，可以**无需任何终端命令**即可设�
 - **多个 AI 提供商** — 支持 Anthropic、Google Gemini、OpenAI、MiniMax、GLM
 - **Telegram 集成** — 通过 Telegram 机器人随时随地使用 AI 代理
 - **跨平台** — 支持 macOS（Intel + Apple Silicon）和 Windows
+- **可灵 Kling AI MCP 预设** — 一键接入国际站（`https://kling.ai/mcp/plugin`）与国内站（`https://klingai.com/mcp/plugin`）远程 MCP，支持 Kling 4.5 Preview（`kling-video-v4_5_preview`）、`draft_to_final_video`、Image 4.0 与 Audio 1.0（[接入指南](docs/kling-mcp.md)）
 
 ## 下载
 

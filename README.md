@@ -43,6 +43,7 @@ EasyClaw is a desktop installer that sets up [OpenClaw](https://github.com/openc
 - **Multiple AI Providers** — Supports Anthropic, Google Gemini, OpenAI, MiniMax, and GLM
 - **Telegram Integration** — Use your AI agent anywhere through a Telegram bot
 - **Cross-Platform** — macOS (Intel + Apple Silicon) and Windows
+- **Kling AI MCP Preset** — One-click Global (`https://kling.ai/mcp/plugin`) and China Mainland (`https://klingai.com/mcp/plugin`) setup for Kling 4.5 Preview (`kling-video-v4_5_preview`), `draft_to_final_video`, Image 4.0 & Audio 1.0 ([Setup Guide](docs/kling-mcp.md))
 
 ## Download
 
