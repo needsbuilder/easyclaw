@@ -162,7 +162,7 @@ export default function KlingMcpModal({ onClose }: { onClose: () => void }): Rea
         setPhase(res.warning || res.state === 'unverifiable' ? 'partial' : 'ready')
       } else if (res.state === 'pending') {
         setPendingMode(res.pendingMode ?? 'callbackUrl')
-        setWarningMsg(res.error || t('klingMcp.pendingHint'))
+        setWarningMsg(null)
         setPhase('pending')
       } else {
         setErrorMsg(res.error || t('klingMcp.loginFailed'))
@@ -310,7 +310,7 @@ export default function KlingMcpModal({ onClose }: { onClose: () => void }): Rea
         {phase === 'pending' && (
           <div className="glass-card !rounded-xl p-3 space-y-2 border border-warning/40 bg-warning/5">
             <p className="text-xs text-warning font-medium break-words">
-              {warningMsg || t('klingMcp.pendingHint')}
+              {t('klingMcp.pendingHint')}
             </p>
             <div className="flex items-center gap-1.5 text-[10px]">
               <button

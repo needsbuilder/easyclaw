@@ -156,33 +156,69 @@ test('KLING_MCP_PRESETS uses publisher-qualified ClawHub specs and detects insta
   )
 })
 
-test('buildMcpSetPayload strips sensitive cross-origin headers/credentials and preserves OpenClaw control keys', () => {
-  const merged = buildMcpSetPayload(
+test('buildMcpSetPayload uses explicit allowlist, preserves oauth.identity policy on origin change, and drops credentials/TLS overrides', () => {
+  const mergedCrossRegion = buildMcpSetPayload(
     {
       url: 'https://kling.ai/mcp/plugin',
       toolFilter: { include: ['text_to_image'], exclude: ['element_delete'] },
+      approval: 'prompt',
       codex: { defaultToolsApprovalMode: 'auto' },
       token: 'stale-token',
-      oauth: { accessToken: 'stale-access' },
+      oauth: {
+        identity: 'per-requester',
+        accessToken: 'stale-access',
+        refreshToken: 'stale-refresh',
+        clientSecret: 'stale-secret'
+      },
+      clientCert: '-----BEGIN CERTIFICATE-----',
+      clientKey: '-----BEGIN PRIVATE KEY-----',
+      sslVerify: false,
       timeoutMs: 60000,
       headers: {
-        'X-Custom': '1',
+        'Ocp-Apim-Subscription-Key': 'sub-key',
+        'X-App-Key': 'app-key',
+        'X-Signature': 'sig-value',
         Cookie: 'session=secret',
         'X-Api-Key': 'global-key',
         Authorization: 'Bearer secret-bearer',
-        'x-kling-integration': 'Old-Integration'
+        'X-Custom-Untrusted': 'drop-across-origins'
       }
     },
     KLING_MCP_PRESETS.cn
   )
-  assert.equal(merged.url, 'https://klingai.com/mcp/plugin')
-  assert.deepEqual(merged.toolFilter, { include: ['text_to_image'], exclude: ['element_delete'] })
-  assert.deepEqual(merged.codex, { defaultToolsApprovalMode: 'auto' })
-  assert.equal('token' in merged, false)
-  assert.equal('oauth' in merged, false)
-  assert.equal(merged.requestTimeoutMs, 60000)
-  assert.equal('timeoutMs' in merged, false)
-  assert.deepEqual(merged.headers, {
+  assert.equal(mergedCrossRegion.url, 'https://klingai.com/mcp/plugin')
+  assert.deepEqual(mergedCrossRegion.toolFilter, {
+    include: ['text_to_image'],
+    exclude: ['element_delete']
+  })
+  assert.equal(mergedCrossRegion.approval, 'prompt')
+  assert.deepEqual(mergedCrossRegion.codex, { defaultToolsApprovalMode: 'auto' })
+  assert.deepEqual(mergedCrossRegion.oauth, { identity: 'per-requester' })
+  assert.equal('token' in mergedCrossRegion, false)
+  assert.equal('clientCert' in mergedCrossRegion, false)
+  assert.equal('clientKey' in mergedCrossRegion, false)
+  assert.equal('sslVerify' in mergedCrossRegion, false)
+  assert.equal(mergedCrossRegion.requestTimeoutMs, 60000)
+  assert.equal('timeoutMs' in mergedCrossRegion, false)
+  assert.deepEqual(mergedCrossRegion.headers, {
+    'X-Kling-Integration': 'Plugin-OpenClaw'
+  })
+
+  const mergedSameRegion = buildMcpSetPayload(
+    {
+      url: 'https://kling.ai/mcp/plugin',
+      toolFilter: { include: ['text_to_image'] },
+      oauth: { identity: 'per-requester', accessToken: 'keep-same-origin' },
+      headers: { 'X-Custom': '1', 'x-kling-integration': 'Old' }
+    },
+    KLING_MCP_PRESETS.global
+  )
+  assert.equal(mergedSameRegion.url, 'https://kling.ai/mcp/plugin')
+  assert.deepEqual(mergedSameRegion.oauth, {
+    identity: 'per-requester',
+    accessToken: 'keep-same-origin'
+  })
+  assert.deepEqual(mergedSameRegion.headers, {
     'X-Custom': '1',
     'X-Kling-Integration': 'Plugin-OpenClaw'
   })

@@ -133,21 +133,13 @@ const SENSITIVE_OAUTH_PARAMS = new Set([
 const SENSITIVE_HASH_PARAM_RE =
   /([#?&])(code|state|code_challenge|code_verifier|access_token|refresh_token|id_token|client_secret|client_assertion|token)=([^&#]*)/gi
 
-const SENSITIVE_HEADER_NAME_RE =
-  /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|x-auth-token|x-access-token|x-refresh-token|x-id-token|x-session-token|x-csrf-token|x-xsrf-token|x-secret|secret)$/i
-
-const SENSITIVE_HEADER_SUBSTR_RE = /(?:auth|token|secret|cookie|api[-_]?key|credential|session)/i
-
-const CROSS_REGION_CREDENTIAL_FIELDS = [
-  'token',
-  'accessToken',
-  'refreshToken',
-  'idToken',
-  'apiKey',
-  'secret',
-  'credentials',
-  'oauth',
-  'authStatus'
+const SAFE_CROSS_REGION_CONTROL_KEYS = [
+  'toolFilter',
+  'include',
+  'exclude',
+  'approval',
+  'autoApprove',
+  'codex'
 ] as const
 
 export const isValidKlingMcpRegion = (region: unknown): region is KlingMcpRegion =>
@@ -471,47 +463,58 @@ export const buildMcpSetPayload = (
   existingServer: Record<string, unknown> | undefined,
   preset: KlingMcpPreset
 ): Record<string, unknown> => {
-  const restExisting: Record<string, unknown> = { ...(existingServer ?? {}) }
-  delete restExisting.timeoutMs
-
   const existingOrigin = safeOrigin(
     typeof existingServer?.url === 'string' ? existingServer.url : undefined
   )
   const targetOrigin = safeOrigin(preset.mcpUrl)
   const originChanged = !existingOrigin || !targetOrigin || existingOrigin !== targetOrigin
 
+  let preservedConfig: Record<string, unknown> = {}
+  const preservedHeaders: Record<string, unknown> = {}
+
   if (originChanged) {
-    for (const field of CROSS_REGION_CREDENTIAL_FIELDS) {
-      delete restExisting[field]
+    if (existingServer) {
+      for (const key of SAFE_CROSS_REGION_CONTROL_KEYS) {
+        if (existingServer[key] !== undefined) {
+          preservedConfig[key] = existingServer[key]
+        }
+      }
+      const existingOauth = existingServer.oauth
+      if (
+        existingOauth &&
+        typeof existingOauth === 'object' &&
+        !Array.isArray(existingOauth) &&
+        typeof (existingOauth as Record<string, unknown>).identity === 'string'
+      ) {
+        preservedConfig.oauth = {
+          identity: (existingOauth as Record<string, unknown>).identity
+        }
+      }
     }
-  }
+  } else {
+    preservedConfig = { ...(existingServer ?? {}) }
+    delete preservedConfig.timeoutMs
 
-  const rawHeaders = existingServer?.headers
-  const existingHeaders =
-    rawHeaders && typeof rawHeaders === 'object' && !Array.isArray(rawHeaders)
-      ? (rawHeaders as Record<string, unknown>)
-      : {}
+    const rawHeaders = existingServer?.headers
+    const existingHeaders =
+      rawHeaders && typeof rawHeaders === 'object' && !Array.isArray(rawHeaders)
+        ? (rawHeaders as Record<string, unknown>)
+        : {}
 
-  const sanitizedHeaders: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(existingHeaders)) {
-    if (key.toLowerCase() === 'x-kling-integration') continue
-    if (
-      originChanged &&
-      (SENSITIVE_HEADER_NAME_RE.test(key) || SENSITIVE_HEADER_SUBSTR_RE.test(key))
-    ) {
-      continue
+    for (const [key, value] of Object.entries(existingHeaders)) {
+      if (key.toLowerCase() === 'x-kling-integration') continue
+      preservedHeaders[key] = value
     }
-    sanitizedHeaders[key] = value
   }
 
   return {
-    ...restExisting,
+    ...preservedConfig,
     url: preset.mcpUrl,
     transport: 'streamable-http',
     auth: 'oauth',
     enabled: true,
     headers: {
-      ...sanitizedHeaders,
+      ...preservedHeaders,
       'X-Kling-Integration': 'Plugin-OpenClaw'
     },
     connectionTimeoutMs: 30000,

@@ -336,27 +336,9 @@ export const setupKlingMcp = async (
     }
   }
 
-  if (oppositeInstalled) {
-    sendLog(
-      win,
-      `[Kling AI] Disabling opposite region plugin (${oppositePreset.pluginId}) to avoid skill collisions...`
-    )
-    const disableRes = await runOpenClaw(
-      win,
-      ['plugins', 'disable', oppositePreset.pluginId],
-      30000
-    )
-    if (disableRes.exitCode !== 0) {
-      return {
-        success: false,
-        region,
-        mcpUrl: preset.mcpUrl,
-        error:
-          disableRes.output ||
-          `Failed to disable opposite region plugin (${oppositePreset.pluginId}, exit code ${disableRes.exitCode})`
-      }
-    }
-  }
+  const existingEntries = (existingConfig?.plugins as Record<string, unknown> | undefined)
+    ?.entries as Record<string, Record<string, unknown> | undefined> | undefined
+  const oppositeWasEnabled = existingEntries?.[oppositePreset.pluginId]?.enabled !== false
 
   if (alreadyInstalled) {
     sendLog(
@@ -388,12 +370,48 @@ export const setupKlingMcp = async (
     }
   }
 
+  let disabledOpposite = false
+  if (oppositeInstalled) {
+    sendLog(
+      win,
+      `[Kling AI] Disabling opposite region plugin (${oppositePreset.pluginId}) to avoid skill collisions...`
+    )
+    const disableRes = await runOpenClaw(
+      win,
+      ['plugins', 'disable', oppositePreset.pluginId],
+      30000
+    )
+    if (disableRes.exitCode !== 0) {
+      return {
+        success: false,
+        region,
+        mcpUrl: preset.mcpUrl,
+        error:
+          disableRes.output ||
+          `Failed to disable opposite region plugin (${oppositePreset.pluginId}, exit code ${disableRes.exitCode})`
+      }
+    }
+    disabledOpposite = true
+  }
+
   const pluginEnableRes = await runOpenClaw(
     win,
     ['plugins', 'enable', '--accept-capabilities', preset.pluginId],
     30000
   )
   if (pluginEnableRes.exitCode !== 0) {
+    if (disabledOpposite && oppositeWasEnabled) {
+      sendLog(
+        win,
+        `[Kling AI] Rolling back opposite region plugin (${oppositePreset.pluginId}) state...`
+      )
+      await runOpenClaw(
+        win,
+        ['plugins', 'enable', '--accept-capabilities', oppositePreset.pluginId],
+        30000,
+        { silent: true }
+      )
+    }
     return {
       success: false,
       region,
