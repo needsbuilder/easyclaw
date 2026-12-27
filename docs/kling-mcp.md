@@ -13,10 +13,10 @@ EasyClaw includes a built-in **Kling AI MCP** preset on the post-setup managemen
 
 Choose the region that matches your Kling AI account:
 
-| Region                    | Remote MCP Endpoint              | OpenClaw Plugin Spec               | Guide / OAuth                                            |
-| ------------------------- | -------------------------------- | ---------------------------------- | -------------------------------------------------------- |
-| **Global**                | `https://kling.ai/mcp/plugin`    | `clawhub:kling-ai-global-openclaw` | [kling.ai/mcp/plugin](https://kling.ai/mcp/plugin)       |
-| **China Mainland (`cn`)** | `https://klingai.com/mcp/plugin` | `clawhub:kling-ai-openclaw`        | [klingai.com/mcp/plugin](https://klingai.com/mcp/plugin) |
+| Region                    | Remote MCP Endpoint              | OpenClaw Plugin Spec                            | Guide / OAuth                                            |
+| ------------------------- | -------------------------------- | ----------------------------------------------- | -------------------------------------------------------- |
+| **Global**                | `https://kling.ai/mcp/plugin`    | `clawhub:@klingai-dev/kling-ai-global-openclaw` | [kling.ai/mcp/plugin](https://kling.ai/mcp/plugin)       |
+| **China Mainland (`cn`)** | `https://klingai.com/mcp/plugin` | `clawhub:@klingai-dev/kling-ai-openclaw`        | [klingai.com/mcp/plugin](https://klingai.com/mcp/plugin) |
 
 ## Setup in EasyClaw
 
@@ -31,7 +31,7 @@ Choose the region that matches your Kling AI account:
 ### Global
 
 ```bash
-openclaw plugins install clawhub:kling-ai-global-openclaw
+openclaw plugins install --accept-capabilities clawhub:@klingai-dev/kling-ai-global-openclaw
 openclaw mcp add kling-ai \
   --url https://kling.ai/mcp/plugin \
   --transport streamable-http \
@@ -48,7 +48,7 @@ openclaw mcp doctor kling-ai
 ### China Mainland
 
 ```bash
-openclaw plugins install clawhub:kling-ai-openclaw
+openclaw plugins install --accept-capabilities clawhub:@klingai-dev/kling-ai-openclaw
 openclaw mcp add kling-ai \
   --url https://klingai.com/mcp/plugin \
   --transport streamable-http \

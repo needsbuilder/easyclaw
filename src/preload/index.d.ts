@@ -146,7 +146,10 @@ interface ElectronAPI {
       mcpAppsEnabled?: boolean
       error?: string
     }>
-    login: (region?: 'global' | 'cn') => Promise<{
+    login: (
+      region?: 'global' | 'cn',
+      callbackUrl?: string
+    ) => Promise<{
       success: boolean
       state?: 'authorized' | 'pending' | 'failed' | 'unverifiable'
       warning?: string

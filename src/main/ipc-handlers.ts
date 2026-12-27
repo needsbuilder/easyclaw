@@ -451,9 +451,27 @@ export const registerIpcHandlers = (getWin: () => BrowserWindow | null): void =>
     return { success: true }
   })
 
+  const assertAuthorizedIpcSender = (e: Electron.IpcMainInvokeEvent): BrowserWindow => {
+    const senderWin = BrowserWindow.fromWebContents(e.sender)
+    const activeWin = getWin()
+    if (
+      !senderWin ||
+      !activeWin ||
+      senderWin !== activeWin ||
+      e.senderFrame !== activeWin.webContents.mainFrame
+    ) {
+      throw new Error('Unauthorized IPC sender')
+    }
+    return activeWin
+  }
+
   // Kling AI MCP
-  ipcMain.handle('kling-mcp:status', async () => getKlingMcpStatus())
+  ipcMain.handle('kling-mcp:status', async (e) => {
+    assertAuthorizedIpcSender(e)
+    return getKlingMcpStatus()
+  })
   ipcMain.handle('kling-mcp:setup', async (e, region: KlingMcpRegion) => {
+    const activeWin = assertAuthorizedIpcSender(e)
     if (!isValidKlingMcpRegion(region)) {
       return {
         success: false,
@@ -462,10 +480,10 @@ export const registerIpcHandlers = (getWin: () => BrowserWindow | null): void =>
         error: `Unsupported region: ${String(region)}`
       }
     }
-    const win = BrowserWindow.fromWebContents(e.sender)
-    return setupKlingMcp(win, region)
+    return setupKlingMcp(activeWin, region)
   })
-  ipcMain.handle('kling-mcp:login', async (e, region?: KlingMcpRegion) => {
+  ipcMain.handle('kling-mcp:login', async (e, region?: KlingMcpRegion, callbackUrl?: string) => {
+    const activeWin = assertAuthorizedIpcSender(e)
     if (region !== undefined && !isValidKlingMcpRegion(region)) {
       return {
         success: false,
@@ -474,7 +492,18 @@ export const registerIpcHandlers = (getWin: () => BrowserWindow | null): void =>
         error: `Unsupported region: ${String(region)}`
       }
     }
-    const win = BrowserWindow.fromWebContents(e.sender)
-    return loginKlingMcp(win, region)
+    if (callbackUrl !== undefined && typeof callbackUrl !== 'string') {
+      return {
+        success: false,
+        state: 'failed' as const,
+        output: '',
+        error: 'Invalid callbackUrl parameter'
+      }
+    }
+    return loginKlingMcp(
+      activeWin,
+      region,
+      callbackUrl?.trim() ? { callbackUrl: callbackUrl.trim() } : undefined
+    )
   })
 }

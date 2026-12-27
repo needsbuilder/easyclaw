@@ -24,13 +24,13 @@ const PRESETS: Record<
   }
 > = {
   global: {
-    pluginSpec: 'clawhub:kling-ai-global-openclaw',
+    pluginSpec: 'clawhub:@klingai-dev/kling-ai-global-openclaw',
     mcpUrl: 'https://kling.ai/mcp/plugin',
     guideUrl: 'https://kling.ai/mcp/plugin',
     consoleUrl: 'https://app.klingai.com/global/dev/console'
   },
   cn: {
-    pluginSpec: 'clawhub:kling-ai-openclaw',
+    pluginSpec: 'clawhub:@klingai-dev/kling-ai-openclaw',
     mcpUrl: 'https://klingai.com/mcp/plugin',
     guideUrl: 'https://klingai.com/mcp/plugin',
     consoleUrl: 'https://app.klingai.com/cn/dev/console'
@@ -103,14 +103,15 @@ export default function KlingMcpModal({ onClose }: { onClose: () => void }): Rea
   const handleLogin = async (): Promise<void> => {
     clearLogs()
     setErrorMsg(null)
+    setWarningMsg(null)
     setPhase('loggingIn')
     try {
       const res = await window.electronAPI.klingMcp.login(region)
       if (res.success) {
         if (res.warning) {
-          setWarningMsg((prev) => (prev ? `${prev} ${res.warning}` : res.warning!))
+          setWarningMsg(res.warning)
         }
-        setPhase('ready')
+        setPhase(res.warning || res.state === 'unverifiable' ? 'partial' : 'ready')
       } else {
         setErrorMsg(res.error || t('klingMcp.loginFailed'))
         setPhase('error')
@@ -213,7 +214,7 @@ export default function KlingMcpModal({ onClose }: { onClose: () => void }): Rea
         <div className="glass-card !rounded-xl p-3 font-mono text-[10px] text-text-muted space-y-1 bg-black/20">
           <div className="truncate">
             <span className="text-primary/70 mr-1">$</span>
-            openclaw plugins install {preset.pluginSpec}
+            openclaw plugins install --accept-capabilities {preset.pluginSpec}
           </div>
           <div className="truncate">
             <span className="text-primary/70 mr-1">$</span>
